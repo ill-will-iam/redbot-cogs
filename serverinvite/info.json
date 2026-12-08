@@ -1,0 +1,11 @@
+{
+  "author": ["ill-will-iam"],
+  "name": "ServerInvite",
+  "short": "Owner-only server invitations in DMs.",
+  "description": "Lists servers and creates private, single-use, ten-minute invites using existing bot permissions.",
+  "install_msg": "Load with [p]load serverinvite. DM the bot with [p]serverlist or [p]serverinvite <server ID or name>.",
+  "requirements": [],
+  "tags": ["utility", "owner", "invite"],
+  "min_bot_version": "3.5.0",
+  "end_user_data_statement": "This cog does not persistently store user data."
+}
