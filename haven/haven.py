@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import secrets
 from datetime import datetime, timezone
 from typing import Dict, List, Tuple, Union
@@ -31,14 +32,23 @@ class Haven(commands.Cog):
         return self._locks.setdefault(guild_id, asyncio.Lock())
 
     async def cog_check(self, ctx: commands.Context) -> bool:
-        """Only the guild owner or an explicitly delegated Administrator may use Haven."""
-        if ctx.guild is None:
+        """Only one configured Red bot owner may invoke Haven."""
+        if ctx.guild is None or not await self.bot.is_owner(ctx.author):
             return False
-        if ctx.author.id == ctx.guild.owner_id:
-            return True
-        if not ctx.author.guild_permissions.administrator:
-            return False
-        return ctx.author.id in await self.config.guild(ctx.guild).delegates()
+        owners = set(self.bot.owner_ids)
+        configured = os.getenv("HAVEN_OPERATOR_ID")
+        if configured is not None:
+            try:
+                operator_id = int(configured)
+            except ValueError:
+                return False
+            return operator_id in owners and ctx.author.id == operator_id
+        # Fail closed when there is no unambiguous single owner.
+        return owners == {ctx.author.id}
+
+    @staticmethod
+    def _can_change_permissions(ctx: commands.Context) -> bool:
+        return ctx.author.id == ctx.guild.owner_id or ctx.author.guild_permissions.administrator
 
     @staticmethod
     def _eligible_channels(guild: discord.Guild):
@@ -110,16 +120,17 @@ class Haven(commands.Cog):
         return updated
 
     @commands.group(name="haven", invoke_without_command=True)
+    @commands.is_owner()
     @commands.guild_only()
     async def haven(self, ctx: commands.Context):
-        """Owner/delegated Administrator: inspect, seal, restore, status."""
+        """Single bot operator: inspect, seal, restore, status."""
         await ctx.send(
             "**Haven** — reversible read-only server mode: "
             "`haven inspect`, `haven seal`, `haven restore`, `haven status`. "
             "Destructive reset (server owner AND bot owner only): `haven nuke` "
             "or `haven nuke preview`. "
-            "Owner-only delegation: `haven authorize @member` and "
-            "`haven revoke @member`. The separate nuke command permanently deletes channels and messages."
+            "Only the configured bot operator may invoke Haven. Seal and restore also require server ownership or Administrator. "
+            "The separate nuke command permanently deletes channels and messages."
         )
 
     @haven.command(name="nuke")
@@ -184,35 +195,6 @@ class Haven(commands.Cog):
                 except discord.HTTPException:
                     pass
 
-    @haven.command(name="authorize")
-    async def haven_authorize(self, ctx: commands.Context, member: discord.Member):
-        """Server owner: explicitly authorize a current Administrator to operate Haven."""
-        if ctx.author.id != ctx.guild.owner_id:
-            await ctx.send("Only the server owner can delegate Haven access.")
-            return
-        if not member.guild_permissions.administrator or member.bot:
-            await ctx.send("Choose a human member with the Administrator permission.")
-            return
-        async with self._lock(ctx.guild.id):
-            ids = await self.config.guild(ctx.guild).delegates()
-            if member.id not in ids:
-                ids.append(member.id)
-                await self.config.guild(ctx.guild).delegates.set(ids)
-        await ctx.send(f"{member.mention} is now authorized to operate Haven.")
-
-    @haven.command(name="revoke")
-    async def haven_revoke(self, ctx: commands.Context, member: discord.Member):
-        """Server owner: revoke Haven operating authorization."""
-        if ctx.author.id != ctx.guild.owner_id:
-            await ctx.send("Only the server owner can revoke Haven access.")
-            return
-        async with self._lock(ctx.guild.id):
-            ids = await self.config.guild(ctx.guild).delegates()
-            await self.config.guild(ctx.guild).delegates.set(
-                [member_id for member_id in ids if member_id != member.id]
-            )
-        await ctx.send(f"{member.mention}'s Haven authorization was revoked.")
-
     @haven.command(name="inspect")
     async def haven_inspect(self, ctx: commands.Context):
         """Show what Haven would change and list privileged roles."""
@@ -258,6 +240,9 @@ class Haven(commands.Cog):
     @haven.command(name="seal")
     async def haven_seal(self, ctx: commands.Context):
         """Make channels read-only for non-administrators with a recovery snapshot."""
+        if not self._can_change_permissions(ctx):
+            await ctx.send("This operation requires server ownership or Administrator. You can still use haven inspect and haven status.")
+            return
         guild = ctx.guild
         me = guild.me
         if me is None or not me.guild_permissions.administrator:
@@ -291,6 +276,10 @@ class Haven(commands.Cog):
                 await self.bot.wait_for("message", check=check, timeout=45)
             except asyncio.TimeoutError:
                 await ctx.send("Lockdown cancelled (confirmation timed out).")
+                return
+
+            if not self._can_change_permissions(ctx):
+                await ctx.send("Server authorization changed; lockdown cancelled.")
                 return
 
             # Snapshot the entire planned operation before changing anything.
@@ -335,6 +324,9 @@ class Haven(commands.Cog):
     @haven.command(name="restore")
     async def haven_restore(self, ctx: commands.Context):
         """Restore saved permission overwrites (retriable on partial failure)."""
+        if not self._can_change_permissions(ctx):
+            await ctx.send("This operation requires server ownership or Administrator. You can still use haven inspect and haven status.")
+            return
         guild = ctx.guild
         async with self._lock(guild.id):
             data = await self.config.guild(guild).snapshot()
@@ -361,6 +353,10 @@ class Haven(commands.Cog):
                 await self.bot.wait_for("message", check=check, timeout=45)
             except asyncio.TimeoutError:
                 await ctx.send("Restore cancelled (confirmation timed out).")
+                return
+
+            if not self._can_change_permissions(ctx):
+                await ctx.send("Server authorization changed; restore cancelled.")
                 return
 
             restored = 0
