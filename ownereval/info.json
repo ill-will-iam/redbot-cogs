@@ -1,0 +1,11 @@
+{
+  "author": ["OpenAI"],
+  "name": "OwnerEval",
+  "short": "Owner-only asynchronous Python evaluation",
+  "description": "Execute Python in the bot process with private output, traceback reporting, and a cooperative timeout.",
+  "install_msg": "Load with [p]load ownereval. Only use with a trusted bot owner. This is not a sandbox.",
+  "min_bot_version": "3.5.0",
+  "requirements": [],
+  "tags": ["owner", "development", "eval"],
+  "hidden": false
+}
