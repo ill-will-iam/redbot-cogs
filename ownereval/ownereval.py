@@ -49,7 +49,7 @@ class OwnerEval(commands.Cog):
     @commands.command(name="eval", aliases=["pyeval"], hidden=True)
     @commands.is_owner()
     async def evaluate(self, ctx, *, body: str):
-        """Execute Python as the bot owner. Results are delivered by DM."""
+        """Execute Python as the bot owner. Results are delivered in the invoking channel."""
         # Explicit runtime check in addition to Red's permission check.
         if not await self.bot.is_owner(ctx.author):
             return
@@ -60,13 +60,6 @@ class OwnerEval(commands.Cog):
             code = clean_code(body)
             if not code:
                 await ctx.send("Provide Python code to evaluate.")
-                return
-            # Confirm a private delivery channel exists before executing.
-            try:
-                dm = await ctx.author.create_dm()
-                await dm.send("Running owner evaluation…", allowed_mentions=discord.AllowedMentions.none())
-            except discord.HTTPException:
-                await ctx.send("Enable DMs from the bot before using eval. No code was executed.")
                 return
             log.info("Owner evaluation invoked by %s in guild %s", ctx.author.id, getattr(ctx.guild, "id", None))
             output = io.StringIO()
@@ -118,12 +111,12 @@ class OwnerEval(commands.Cog):
                 text = text.replace(token, "[REDACTED BOT TOKEN]")
             try:
                 if len(text) <= 1750 and "```" not in text:
-                    await dm.send(f"{status}\n```py\n{text}\n```", allowed_mentions=discord.AllowedMentions.none())
+                    await ctx.send(f"{status}\n```py\n{text}\n```", allowed_mentions=discord.AllowedMentions.none())
                 else:
                     data = text.encode("utf-8", errors="replace")
                     if len(data) > 1024 * 1024:
                         data = data[:1024 * 1024] + b"\n[Output truncated at 1 MiB]"
-                    await dm.send(status, file=discord.File(io.BytesIO(data), filename="eval-output.txt"), allowed_mentions=discord.AllowedMentions.none())
+                    await ctx.send(status, file=discord.File(io.BytesIO(data), filename="eval-output.txt"), allowed_mentions=discord.AllowedMentions.none())
             except discord.HTTPException:
-                log.warning("Could not deliver eval output privately to owner %s", ctx.author.id)
-                await ctx.send("Evaluation finished, but private output delivery failed.")
+                log.warning("Could not deliver eval output to invoking channel for owner %s", ctx.author.id)
+                await ctx.send("Evaluation finished, but output delivery failed.")
