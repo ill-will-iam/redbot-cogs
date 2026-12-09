@@ -82,15 +82,9 @@ can still post or change permissions.
 
 ## Access
 
-The actual Discord guild owner can always operate Haven. For another
-Administrator to run Haven, the guild owner must first authorize the account:
+Only the single configured Red bot owner can invoke Haven. Server ownership or Administrator alone never grants access. If Red has exactly one bot owner, that account is selected automatically. If there are multiple bot owners, set the environment variable HAVEN_OPERATOR_ID to the intended operator's numerical Discord user ID in the bot service environment and restart the bot. The selected ID must also be a Red bot owner. Without an unambiguous owner or valid configured ID, access fails closed.
 
-```text
-~haven authorize @TrustedAdmin
-~haven revoke @TrustedAdmin
-```
-
-Authorization applies only while that human member has Administrator.
+The selected operator may run inspect and status without Administrator or server ownership. Seal and restore additionally require server ownership or Administrator in that server. Destructive reset still requires actual server ownership as well as bot ownership. Delegation commands are removed; existing stored delegates no longer grant access.
 
 ## Commands
 
